@@ -169,9 +169,8 @@
   }
 
   function formatPaymentMethodName(method) {
-    if (method === 'VietQR' || method === 'ChuyenKhoan') return 'Chuyển khoản';
     if (method === 'COD') return 'Thanh toán khi nhận hàng (COD)';
-    if (method === 'ZaloPay') return 'Ví điện tử ZaloPay';
+    if (method === 'VietQR' || method === 'ChuyenKhoan' || method === 'ZaloPay') return 'Chuyển khoản';
     return method || 'Chuyển khoản';
   }
 
@@ -299,6 +298,7 @@
     const labelEl = container.querySelector('.csd-label');
     const hiddenInput = container.querySelector('.csd-hidden-input');
     const searchInput = container.querySelector('.csd-search-input');
+    const menuEl = container.querySelector('.csd-menu');
     const listEl = container.querySelector('.csd-list');
 
     function renderList(items, customCandidate = '') {
@@ -365,32 +365,60 @@
       });
     }
 
+    let cleanupScroll = null;
+
     function openMenu() {
       document.querySelectorAll('.custom-search-dropdown.open').forEach(el => {
-        if (el !== container) el.classList.remove('open');
+        if (el !== container) {
+          if (typeof el._csdClose === 'function') el._csdClose();
+          else el.classList.remove('open');
+        }
       });
 
-      // Smart dropup check (supports viewport and modals)
+      // Smart dropup check (supports viewport, modals, and scrollable tables)
       const rect = trigger.getBoundingClientRect();
-      const modalBox = container.closest('.modal-box');
+      const floatingHost = container.closest('.modal-box, .table-wrap');
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
       let shouldOpenUp = false;
-      if (modalBox) {
-        const modalRect = modalBox.getBoundingClientRect();
-        const spaceBelowInModal = modalRect.bottom - rect.bottom;
-        const spaceAboveInModal = rect.top - modalRect.top;
-        if (spaceBelowInModal < 240 && spaceAboveInModal > 180) {
+      if (floatingHost) {
+        if (spaceBelow < 260 && spaceAbove > spaceBelow) {
           shouldOpenUp = true;
         }
-      } else {
-        const spaceBelow = window.innerHeight - rect.bottom;
-        if (spaceBelow < 250 && rect.top > 250) {
-          shouldOpenUp = true;
-        }
+      } else if (spaceBelow < 250 && spaceAbove > 250) {
+        shouldOpenUp = true;
       }
+
       if (shouldOpenUp) {
         container.classList.add('open-up');
       } else {
         container.classList.remove('open-up');
+      }
+
+      if (floatingHost && menuEl) {
+        menuEl.style.position = 'fixed';
+        menuEl.style.left = `${rect.left}px`;
+        menuEl.style.width = `${rect.width}px`;
+        menuEl.style.right = 'auto';
+        const avail = shouldOpenUp ? (spaceAbove - 16) : (spaceBelow - 16);
+        if (listEl) listEl.style.maxHeight = `${Math.max(110, Math.min(220, avail - 52))}px`;
+        if (shouldOpenUp) {
+          menuEl.style.top = 'auto';
+          menuEl.style.bottom = `${window.innerHeight - rect.top + 5}px`;
+        } else {
+          menuEl.style.bottom = 'auto';
+          menuEl.style.top = `${rect.bottom + 5}px`;
+        }
+        if (!cleanupScroll) {
+          const onAnyScroll = (e) => {
+            if (e.target && (e.target === listEl || listEl.contains(e.target))) return;
+            closeMenu();
+          };
+          window.addEventListener('scroll', onAnyScroll, { capture: true, passive: true });
+          cleanupScroll = () => window.removeEventListener('scroll', onAnyScroll, { capture: true });
+        }
+      } else if (listEl) {
+        listEl.style.maxHeight = '';
       }
 
       container.classList.add('open');
@@ -406,7 +434,21 @@
     function closeMenu() {
       container.classList.remove('open');
       container.classList.remove('open-up');
+      if (cleanupScroll) {
+        cleanupScroll();
+        cleanupScroll = null;
+      }
+      if (menuEl) {
+        menuEl.style.position = '';
+        menuEl.style.left = '';
+        menuEl.style.width = '';
+        menuEl.style.right = '';
+        menuEl.style.top = '';
+        menuEl.style.bottom = '';
+      }
+      if (listEl) listEl.style.maxHeight = '';
     }
+    container._csdClose = closeMenu;
 
     trigger.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1076,7 +1118,7 @@
       <div class="page-heading">
         <div><h2>Quản lý Tài khoản & Phân quyền RBAC</h2><p class="subtle">Quản lý Admin, Nhân viên kho/bán hàng (Staff) và Khách hàng</p></div>
       </div>
-      <div class="panel">
+      <div class="panel users-panel">
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>ID</th><th>Username</th><th>Họ tên</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -1092,8 +1134,8 @@
                   <td>
                     ${u.user_id !== state.user?.userId ? `
                       <div style="display:flex; align-items:center; gap:8px;">
-                        <div class="user-role-dropdown-slot" data-id="${u.user_id}" style="min-width:130px;"></div>
-                        <button class="btn-secondary toggle-status-btn" data-id="${u.user_id}" data-active="${u.is_active}">${u.is_active ? 'Khóa' : 'Mở khóa'}</button>
+                        <div class="user-role-dropdown-slot" data-id="${u.user_id}" style="width:140px; min-width:130px; flex:0 0 auto;"></div>
+                        <button class="btn-secondary toggle-status-btn" data-id="${u.user_id}" data-active="${u.is_active}" style="flex-shrink:0; white-space:nowrap;">${u.is_active ? 'Khóa' : 'Mở khóa'}</button>
                       </div>
                     ` : '<small class="subtle">Tài khoản của bạn</small>'}
                   </td>
@@ -1216,9 +1258,11 @@
                       `).join('')}
                     </div>
                   </td>
-                  <td>
-                    <div style="font-size:14px; font-weight:750;">${p.total_stock} cái</div>
-                    ${p.total_stock === 0 ? '<span class="badge badge-out-stock">Hết hàng</span>' : (p.total_stock <= 5 ? '<span class="badge badge-low-stock">Sắp hết</span>' : '<span class="badge badge-in-stock">Đủ hàng</span>')}
+                  <td style="white-space:nowrap;">
+                    <div style="display:flex; flex-direction:column; align-items:flex-start; gap:5px;">
+                      <span style="font-size:13.5px; font-weight:750; color:var(--slate-900);">${p.total_stock} cái</span>
+                      ${p.total_stock === 0 ? '<span class="badge badge-out-stock"><i class="bi bi-x-circle-fill"></i> Hết hàng</span>' : (p.total_stock <= 5 ? '<span class="badge badge-low-stock"><i class="bi bi-exclamation-triangle-fill"></i> Sắp hết</span>' : '<span class="badge badge-in-stock"><i class="bi bi-check-circle-fill"></i> Đủ hàng</span>')}
+                    </div>
                   </td>
                   <td>
                     <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:nowrap; white-space:nowrap;">
@@ -1293,13 +1337,13 @@
   function openCreateProductModal() {
     modalContainer.innerHTML = `
       <div class="modal-overlay">
-        <div class="modal-box" style="max-width:720px; overflow:visible;">
+        <div class="modal-box" style="max-width:720px;">
           <div class="modal-header">
             <h3>Thêm Linh Kiện & Thông Số Kỹ Thuật Mới</h3>
             <button class="modal-close" id="modal-close-btn">&times;</button>
           </div>
           <form id="create-prod-form">
-            <div class="modal-body" style="overflow:visible;">
+            <div class="modal-body">
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                 <div class="field"><label>Tên linh kiện *</label><input name="name" required placeholder="vd: Intel Core i9-14900K"></div>
                 <div class="field"><label>Thương hiệu *</label><input name="brand" required placeholder="vd: Intel, ASUS, Corsair"></div>
@@ -1326,7 +1370,7 @@
                   <h4 style="margin:0;">Thông số kỹ thuật (Specs Management)</h4>
                   <button type="button" class="btn-secondary" id="btn-add-spec-row" style="font-size:12px; padding:4px 8px;">+ Thêm thông số</button>
                 </div>
-                <div id="specs-container" style="display:flex; flex-direction:column; gap:10px; min-height:160px; overflow:visible;">
+                <div id="specs-container" style="display:flex; flex-direction:column; gap:10px; min-height:80px;">
                 </div>
               </div>
             </div>
@@ -1641,24 +1685,24 @@
   function openBatchRestockModal(prefillAlerts = []) {
     modalContainer.innerHTML = `
       <div class="modal-overlay">
-        <div class="modal-box" style="max-width:760px; overflow:visible;">
+        <div class="modal-box" style="max-width:760px;">
           <div class="modal-header">
             <h3>Nhập Kho Linh Kiện Theo Lô (Inward Shipment)</h3>
             <button class="modal-close" id="modal-close-btn">&times;</button>
           </div>
           <form id="batch-restock-form">
-            <div class="modal-body" style="overflow:visible; min-height:360px; padding-bottom:30px;">
+            <div class="modal-body">
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-                <div class="field"><label>Mã lô hàng (Batch Code)</label><input name="batchCode" value="BATCH-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-01" required></div>
-                <div class="field"><label>Ghi chú / Chứng từ nhập kho</label><input name="notes" placeholder="Nhập từ Synnex FPT / ASUS VN..." value="Nhập bổ sung linh kiện tồn kho"></div>
+                <div class="field" style="margin:0;"><label>Mã lô hàng (Batch Code)</label><input type="text" name="batchCode" value="BATCH-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-01" required></div>
+                <div class="field" style="margin:0;"><label>Ghi chú / Chứng từ nhập kho</label><input type="text" name="notes" placeholder="Nhập từ Synnex FPT / ASUS VN..." value="Nhập bổ sung linh kiện tồn kho"></div>
               </div>
 
               <div style="border-top:1px solid var(--line); padding-top:12px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                  <h4 style="margin:0;">Danh sách mã SKU và số lượng nhập</h4>
-                  <button type="button" class="btn-secondary" id="btn-add-restock-item" style="font-size:12px; padding:4px 8px;">+ Thêm dòng</button>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                  <h4 style="margin:0;">Danh sách mã SKU và số lượng nhập${prefillAlerts.length > 0 ? ` <span class="badge badge-warning" style="margin-left:6px;">${prefillAlerts.length} SKU</span>` : ''}</h4>
+                  <button type="button" class="btn-secondary" id="btn-add-restock-item" style="font-size:12px; padding:5px 10px;">+ Thêm dòng</button>
                 </div>
-                <div id="restock-items-list" style="display:flex; flex-direction:column; gap:10px; min-height:220px; overflow:visible; padding-bottom:20px;">
+                <div id="restock-items-list" style="display:flex; flex-direction:column; gap:10px; padding-bottom:6px;">
                 </div>
               </div>
             </div>
@@ -1681,15 +1725,15 @@
       row.className = 'restock-row';
       if (prefillSku) {
         row.innerHTML = `
-          <input value="${escapeHtml(prefillSku)}" class="restock-sku-input" readonly style="background:#f8fafc; font-weight:600;">
+          <input type="text" value="${escapeHtml(prefillSku)}" class="restock-sku-input" readonly style="background:#f8fafc; font-weight:600;">
           <input type="number" min="1" value="${prefillQty}" class="restock-qty-input" required>
-          <button type="button" class="btn-danger remove-restock-row" style="padding:4px 8px;">×</button>
+          <button type="button" class="btn-danger remove-restock-row" style="padding:8px 12px;" title="Xóa dòng">×</button>
         `;
       } else {
         row.innerHTML = `
           <div class="restock-dropdown-slot" style="min-width:0;"></div>
           <input type="number" min="1" value="${prefillQty}" placeholder="Số lượng" class="restock-qty-input" required>
-          <button type="button" class="btn-danger remove-restock-row" style="padding:4px 8px;">×</button>
+          <button type="button" class="btn-danger remove-restock-row" style="padding:8px 12px;" title="Xóa dòng">×</button>
         `;
         const slot = row.querySelector('.restock-dropdown-slot');
         const defaultVid = prefillVid || (state.inventoryItems[0]?.variant_id || '');
@@ -1707,6 +1751,7 @@
       }
       row.querySelector('.remove-restock-row').addEventListener('click', () => row.remove());
       list.appendChild(row);
+      return row;
     }
 
     if (prefillAlerts.length > 0) {
@@ -1716,7 +1761,8 @@
     }
 
     document.getElementById('btn-add-restock-item').addEventListener('click', () => {
-      appendRestockRow();
+      const newRow = appendRestockRow();
+      newRow?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
 
     document.getElementById('batch-restock-form').addEventListener('submit', async (e) => {
@@ -2456,13 +2502,13 @@
               </div>
             ` : ''}
 
-            <!-- Quantity Stepper -->
+            <!-- Quantity Input -->
             <div class="detail-qty-row">
               <span class="detail-section-label" style="margin-bottom:0;">Số lượng:</span>
               <div class="detail-qty-box">
-                <button type="button" id="detail-qty-minus"><i class="bi bi-dash"></i></button>
-                <input type="number" id="detail-qty-val" value="1" min="1" max="${activeVariant.stock_quantity || 10}">
-                <button type="button" id="detail-qty-plus"><i class="bi bi-plus"></i></button>
+                <button type="button" id="detail-qty-minus" aria-label="Giảm số lượng" ${!inStock ? 'disabled' : ''}><i class="bi bi-dash"></i></button>
+                <input type="text" id="detail-qty-val" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="1" aria-label="Số lượng" ${!inStock ? 'disabled' : ''}>
+                <button type="button" id="detail-qty-plus" aria-label="Tăng số lượng" ${!inStock ? 'disabled' : ''}><i class="bi bi-plus"></i></button>
               </div>
               <span style="font-size:12.5px; color:var(--muted);" id="detail-qty-hint">Có sẵn ${activeVariant.stock_quantity || 0} sản phẩm</span>
             </div>
@@ -2607,42 +2653,93 @@
 
         activeQty = 1;
         const qtyVal = document.getElementById('detail-qty-val');
+        const qtyMinus = document.getElementById('detail-qty-minus');
+        const qtyPlus = document.getElementById('detail-qty-plus');
         if (qtyVal) {
-          qtyVal.value = 1;
-          qtyVal.max = activeVariant.stock_quantity || 10;
+          qtyVal.value = '1';
+          qtyVal.disabled = !isNowInStock;
         }
+        if (qtyMinus) qtyMinus.disabled = !isNowInStock;
+        if (qtyPlus) qtyPlus.disabled = !isNowInStock;
         const qtyHint = document.getElementById('detail-qty-hint');
         if (qtyHint) qtyHint.textContent = `Có sẵn ${activeVariant.stock_quantity || 0} sản phẩm`;
       });
     });
 
-    // Quantity Stepper
+    // Quantity Input (numeric keyboard entry + stepper buttons)
     const qtyInput = document.getElementById('detail-qty-val');
-    document.getElementById('detail-qty-minus')?.addEventListener('click', () => {
+    const qtyMinusBtn = document.getElementById('detail-qty-minus');
+    const qtyPlusBtn = document.getElementById('detail-qty-plus');
+    const getMaxQty = () => Math.max(1, Number(activeVariant.stock_quantity || 0));
+
+    const commitQtyInput = () => {
+      const max = getMaxQty();
+      const digits = String(qtyInput ? qtyInput.value : activeQty).replace(/\D+/g, '');
+      const parsed = digits ? parseInt(digits, 10) : 1;
+      activeQty = Math.max(1, Math.min(max, Number.isFinite(parsed) ? parsed : 1));
+      if (qtyInput) qtyInput.value = String(activeQty);
+      return activeQty;
+    };
+
+    qtyMinusBtn?.addEventListener('click', () => {
+      commitQtyInput();
       activeQty = Math.max(1, activeQty - 1);
-      if (qtyInput) qtyInput.value = activeQty;
+      if (qtyInput) qtyInput.value = String(activeQty);
     });
-    document.getElementById('detail-qty-plus')?.addEventListener('click', () => {
-      const max = Number(activeVariant.stock_quantity) || 10;
-      activeQty = Math.min(max, activeQty + 1);
-      if (qtyInput) qtyInput.value = activeQty;
+    qtyPlusBtn?.addEventListener('click', () => {
+      commitQtyInput();
+      activeQty = Math.min(getMaxQty(), activeQty + 1);
+      if (qtyInput) qtyInput.value = String(activeQty);
     });
-    qtyInput?.addEventListener('change', () => {
-      const max = Number(activeVariant.stock_quantity) || 10;
-      activeQty = Math.max(1, Math.min(max, parseInt(qtyInput.value) || 1));
-      qtyInput.value = activeQty;
+    qtyInput?.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitQtyInput();
+        qtyInput.blur();
+        return;
+      }
+      const allowedNavKeys = [
+        'Backspace', 'Delete', 'Tab', 'Escape',
+        'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'
+      ];
+      if (allowedNavKeys.includes(e.key)) return;
+      if (e.key.length === 1 && !/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+      }
     });
+    qtyInput?.addEventListener('input', () => {
+      const digits = qtyInput.value.replace(/\D+/g, '');
+      if (!digits) {
+        qtyInput.value = '';
+        activeQty = 1;
+        return;
+      }
+      const max = getMaxQty();
+      let parsed = parseInt(digits, 10);
+      if (!Number.isFinite(parsed) || parsed < 1) parsed = 1;
+      if (parsed > max) parsed = max;
+      const sanitized = String(parsed);
+      if (qtyInput.value !== sanitized) {
+        qtyInput.value = sanitized;
+      }
+      activeQty = parsed;
+    });
+    qtyInput?.addEventListener('change', commitQtyInput);
+    qtyInput?.addEventListener('blur', commitQtyInput);
 
     // Add to Cart button
     document.getElementById('btn-detail-add-cart')?.addEventListener('click', () => {
-      addToCart(product, activeVariant, activeQty);
+      const qty = commitQtyInput();
+      addToCart(product, activeVariant, qty);
       updateHeaderCartBadge();
-      showToast(`Đã thêm ${activeQty}x "${product.name}" vào giỏ hàng!`);
+      showToast(`Đã thêm ${qty}x "${product.name}" vào giỏ hàng!`);
     });
 
     // Buy Now button
     document.getElementById('btn-detail-buy-now')?.addEventListener('click', () => {
-      addToCart(product, activeVariant, activeQty);
+      const qty = commitQtyInput();
+      addToCart(product, activeVariant, qty);
       updateHeaderCartBadge();
       state.page = 'cart';
       renderApp();
@@ -3177,7 +3274,7 @@
       <div class="modal-overlay">
         <div class="modal-box" style="max-width:680px;">
           <div class="modal-header">
-            <h3>${isVietQR ? `Thanh toán Chuyển khoản VietQR · Đơn #${order.order_id}` : `Thanh toán ZaloPay · Đơn #${order.order_id}`}</h3>
+            <h3>Thanh toán Chuyển khoản QR · Đơn #${order.order_id}</h3>
             <button class="modal-close" id="pay-modal-close">&times;</button>
           </div>
           <div class="modal-body">
@@ -3621,10 +3718,10 @@
         </div>
       </div>
       <div class="toolbar" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-        <input id="admin-order-search" placeholder="Tìm mã đơn, khách hàng, session..." value="${escapeHtml(state.adminOrderFilter.search)}" style="flex:1; min-width:220px;">
-        <div id="admin-order-status-slot" style="min-width:180px;"></div>
-        <div id="admin-order-method-slot" style="min-width:180px;"></div>
-        <button class="btn-primary" id="btn-filter-admin-orders"><i class="bi bi-funnel"></i> Lọc</button>
+        <input type="text" id="admin-order-search" placeholder="Tìm mã đơn, khách hàng, session..." value="${escapeHtml(state.adminOrderFilter.search)}" style="flex:1 1 220px; min-width:200px; max-width:none;">
+        <div id="admin-order-status-slot" style="width:190px; min-width:170px; flex:0 0 auto;"></div>
+        <div id="admin-order-method-slot" style="width:195px; min-width:175px; flex:0 0 auto;"></div>
+        <button class="btn-primary" id="btn-filter-admin-orders" style="flex-shrink:0;"><i class="bi bi-funnel"></i> Lọc</button>
       </div>
       <div class="panel">
         <div class="table-wrap">
@@ -3695,7 +3792,8 @@
         container: methodSlot,
         options: [
           { value: '', label: 'Tất cả thanh toán' },
-          ...['VietQR', 'ZaloPay', 'COD'].map(m => ({ value: m, label: m }))
+          { value: 'VietQR', label: 'Chuyển khoản' },
+          { value: 'COD', label: 'COD' }
         ],
         placeholder: 'Tất cả thanh toán',
         value: state.adminOrderFilter.paymentMethod || '',
